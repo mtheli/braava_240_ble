@@ -59,6 +59,8 @@ class BraavaCleaningSensor(CoordinatorEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool:
-        if not self.coordinator.data:
+        # The last status stays in memory when the link drops: a robot that
+        # cannot be reached (battery taken out, out of range) is not cleaning.
+        if not self.coordinator._connected or not self.coordinator.data:
             return False
         return self.coordinator.data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS

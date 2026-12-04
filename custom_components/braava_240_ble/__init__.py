@@ -16,7 +16,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
-from .coordinator import BraavaDataUpdateCoordinator
+from .coordinator import BraavaDataUpdateCoordinator, async_remove_stored_data
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,10 +30,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = BraavaDataUpdateCoordinator(
         hass,
         address,
+        entry.entry_id,
         sw_version=entry.data.get("sw_version"),
         hw_version=entry.data.get("hw_version"),
         serial_number=entry.data.get("serial_number"),
     )
+
+    # Last known values first, so the entities do not start empty while the
+    # robot is off.
+    await coordinator.async_load_stored_data()
 
     hass.data.setdefault(DOMAIN, {})
     hass.data[DOMAIN][entry.entry_id] = coordinator
@@ -57,3 +62,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_shutdown()
 
     return unload_ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Delete the stored values when the entry is removed."""
+    await async_remove_stored_data(hass, entry.entry_id)

@@ -61,7 +61,19 @@ class _BraavaSensorBase(CoordinatorEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        """Available while connected or in BLE range (advertising).
+        """Available once a value is known, live or stored.
+
+        The robot is off between missions (its battery is charged outside
+        the robot), so the last known value stays on show then, like core
+        does for sleepy Bluetooth devices. Live connectivity has its own
+        binary sensor.
+        """
+        if self.native_value is not None:
+            return True
+        return self._reachable()
+
+    def _reachable(self) -> bool:
+        """True while connected or in BLE range (advertising).
 
         The robot stops advertising while a GATT connection is up, so HA
         drops its last advertisement after a few minutes – checking only
@@ -92,6 +104,11 @@ class BraavaStateSensor(_BraavaSensorBase):
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "robot_state", "robot_state_str")
+
+    @property
+    def available(self) -> bool:
+        """Live state: only known while connected, like the vacuum entity."""
+        return self.coordinator._connected
 
     @property
     def icon(self) -> str:

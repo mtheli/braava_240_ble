@@ -45,6 +45,7 @@ from homeassistant.components.bluetooth import BluetoothCallbackMatcher
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .const import (
@@ -131,6 +132,31 @@ _COMMAND_TIMEOUT      = 5.0
 _BBK_COMMAND_TIMEOUT  = 20.0
 
 
+# Last known values are kept across HA restarts and while the robot is off
+# (it has a removable battery that is charged outside the robot, so being
+# unreachable is its normal state between missions).
+STORAGE_VERSION = 1
+STORAGE_SAVE_DELAY = 10  # seconds
+# Live mission state is not kept: a robot that is off is not cleaning, and a
+# restored "cleaning" would be wrong after a restart.
+UNPERSISTED_KEYS = frozenset({
+    "robot_state",
+    "robot_state_str",
+    "runtime_minutes",
+    "mission_status",
+    "mission_status_str",
+})
+
+
+def _storage_key(entry_id: str) -> str:
+    return f"{DOMAIN}.{entry_id}"
+
+
+async def async_remove_stored_data(hass, entry_id: str) -> None:
+    """Delete the stored values of a removed config entry."""
+    await Store(hass, STORAGE_VERSION, _storage_key(entry_id)).async_remove()
+
+
 # Commands that only read: everything else is a control or set command.
 _READ_COMMANDS = frozenset({
     CMD_GET_STATUS, CMD_GET_BATTERY, CMD_GET_PAD_TYPE, CMD_GET_VOLUME,
@@ -149,6 +175,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         self,
         hass,
         address: str,
+        entry_id: str,
         sw_version: str | None = None,
         hw_version: str | None = None,
         serial_number: str | None = None,
@@ -163,6 +190,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Latest parsed data from the robot
         self.data: dict = {}
+        self._store: Store[dict] = Store(hass, STORAGE_VERSION, _storage_key(entry_id))
+        self._saved: dict | None = None
 
         # Hardware info – pre-populated from config entry data (read during config flow)
         # or read from GATT Device Information Service on first connect as fallback
@@ -209,6 +238,37 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Log an outage once, not on every reconnect attempt
         self._unavailable_logged = False
+
+    # ── Stored values ──────────────────────────────────────────────────────────
+
+    async def async_load_stored_data(self) -> None:
+        """Start with the last known values until the robot is next reached."""
+        stored = await self._store.async_load()
+        if not stored:
+            return
+        restored = {k: v for k, v in stored.items() if k not in UNPERSISTED_KEYS}
+        self._saved = restored
+        self.data = {**restored, **(self.data or {})}
+        _LOGGER.debug("Restored %d stored values for %s", len(restored), self.address)
+
+    @callback
+    def async_set_updated_data(self, data: dict) -> None:
+        """Publish new data and save it when a kept value changed."""
+        super().async_set_updated_data(data)
+        # The status is pushed every few seconds, and every delayed save
+        # pushes the write further out: only schedule one on a real change.
+        to_save = self._data_to_save()
+        if to_save != self._saved:
+            self._saved = to_save
+            self._store.async_delay_save(self._data_to_save, STORAGE_SAVE_DELAY)
+
+    @callback
+    def _data_to_save(self) -> dict:
+        return {
+            k: v
+            for k, v in (self.data or {}).items()
+            if not k.startswith("_") and k not in UNPERSISTED_KEYS and v is not None
+        }
 
     # ── Lifecycle ──────────────────────────────────────────────────────────────
 
