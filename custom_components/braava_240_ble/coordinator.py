@@ -164,6 +164,11 @@ _READ_COMMANDS = frozenset({
 })
 
 
+# Failed critical reads in a row before a warning is logged (status is read
+# every 5 s, so about half a minute without an answer).
+READ_FAILURES_WARN = 6
+
+
 class BraavaProtocolError(HomeAssistantError):
     """Raised when the Braava transport protocol returns an error."""
 
@@ -187,6 +192,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=None,  # live loop pushes data; no HA-driven polling
         )
         self.address = address
+        self._entry_id = entry_id
 
         # Latest parsed data from the robot
         self.data: dict = {}
@@ -226,6 +232,9 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         self._settings_dirty = False
         # Monotonic time of the last successful periodic read, per command.
         self._last_read: dict[int, float] = {}
+        # Failed critical reads in a row, per command: during a mission the
+        # robot often answers BUSY for a poll or two, which is no problem.
+        self._read_failures: dict[str, int] = {}
         self._first_read_attempt = False
         self._last_robot_state: int | None = None
 
@@ -451,6 +460,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         self._first_read_attempt = True
         # Read battery, pad type and the settings on the first poll.
         self._last_read = {}
+        self._read_failures = {}
         self._settings_dirty = True
 
     async def _read_gatt_device_info(self) -> None:
@@ -532,7 +542,12 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         )
         self.robot_sw_version = version
         registry = dr.async_get(self.hass)
-        if device := registry.async_get_device(identifiers={(DOMAIN, self.address)}):
+        identifier = (DOMAIN, self.address)
+        if hasattr(registry, "async_get_device_by_identifier"):  # HA 2026.12+
+            device = registry.async_get_device_by_identifier(identifier, self._entry_id)
+        else:
+            device = registry.async_get_device(identifiers={identifier})
+        if device:
             registry.async_update_device(device.id, sw_version=version)
         return True
 
@@ -832,16 +847,21 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             raw = await self._send_robot_command(cmd_id)
         except BraavaProtocolError as err:
-            if critical:
-                _LOGGER.warning("%s failed: %s", name, err)
+            failures = self._read_failures.get(name, 0) + 1
+            self._read_failures[name] = failures
+            if critical and failures == READ_FAILURES_WARN:
+                _LOGGER.warning("%s failed %d times in a row: %s", name, failures, err)
             else:
-                _LOGGER.debug("%s failed: %s", name, err)
+                _LOGGER.debug("%s failed (%d in a row): %s", name, failures, err)
             raise
         except Exception as err:
             _LOGGER.debug("%s error: %s", name, err)
             if critical:
                 raise
             return False
+        failures = self._read_failures.pop(name, 0)
+        if critical and failures >= READ_FAILURES_WARN:
+            _LOGGER.info("%s works again after %d failed reads", name, failures)
         if raw:
             parsed = parse_response(raw)
             if parsed:

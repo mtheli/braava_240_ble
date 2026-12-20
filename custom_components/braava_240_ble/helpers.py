@@ -12,17 +12,20 @@ def device_info(
     serial_number: str | None = None,
 ) -> DeviceInfo:
     """Return a DeviceInfo for the Braava 240."""
-    info = DeviceInfo(
+    # Optional fields go in only when known, as keyword arguments: setting
+    # them on the DeviceInfo by key is deprecated since HA 2026.12.
+    optional: dict[str, str] = {}
+    if sw_version:
+        optional["sw_version"] = sw_version
+    if hw_version:
+        optional["hw_version"] = hw_version
+    if serial_number:
+        optional["serial_number"] = serial_number
+    return DeviceInfo(
         identifiers={(DOMAIN, address)},
         connections={(CONNECTION_BLUETOOTH, address)},
         name="Braava 240",
         manufacturer="iRobot",
         model="Braava 240",
+        **optional,
     )
-    if sw_version:
-        info["sw_version"] = sw_version
-    if hw_version:
-        info["hw_version"] = hw_version
-    if serial_number:
-        info["serial_number"] = serial_number
-    return info
