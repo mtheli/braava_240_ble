@@ -34,6 +34,7 @@ Protocol flow for each robot command:
 
 import asyncio
 import time
+from datetime import timedelta
 import logging
 from collections.abc import Callable
 
@@ -175,6 +176,9 @@ _MISSION_READ_ATTEMPTS = 3
 # The end of a mission counts as seen when the robot was still cleaning this
 # many seconds before. After a longer gap it may have ended at any time.
 _MISSION_END_MAX_GAP = 120
+# The start follows from the runtime, in whole minutes. A larger difference
+# than this means that another mission is running.
+_MISSION_START_TOLERANCE = 180
 
 
 # Failed critical reads in a row before a warning is logged (status is read
@@ -546,6 +550,23 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
             return None
         return dt_util.utcnow().replace(microsecond=0).isoformat()
 
+    @staticmethod
+    def _note_mission_start(data: dict) -> None:
+        """Remember when the running mission began, from its runtime.
+
+        Kept with the stored values: the end can then be worked out even if
+        the connection is lost before the mission ends.
+        """
+        start = dt_util.utcnow().replace(microsecond=0) - timedelta(
+            minutes=data.get("runtime_minutes") or 0
+        )
+        noted = data.get("mission_started")
+        if noted and abs(
+            (start - dt_util.parse_datetime(noted)).total_seconds()
+        ) <= _MISSION_START_TOLERANCE:
+            return
+        data["mission_started"] = start.isoformat()
+
     def _request_missions(self, ended: str | None = None) -> None:
         """Queue the list of missions: after connecting and after each mission."""
         self._mission_attempts = _MISSION_READ_ATTEMPTS
@@ -567,13 +588,16 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         missions, added = merge_missions(
             self.data.get("missions") or [], read,
             self._mission_ended, self._mission_end_live,
+            self.data.get("mission_started"),
         )
-        if not added and self._mission_ended:
+        if not added and (self._mission_ended or self.data.get("mission_started")):
             # The mission that ended is not listed (yet)
             if self._mission_attempts <= 0:
                 self._mission_ended = None
+                self.data.pop("mission_started", None)
             return False
         self._mission_ended = None
+        self.data.pop("mission_started", None)
         if added:
             _LOGGER.debug("%d new mission(s), newest: %s", added, missions[0])
             # A new list: the stored values are compared with the last saved
@@ -960,6 +984,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                 received += 1
                 if new_data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
                     self._cleaning_seen = time.monotonic()
+                    self._note_mission_start(new_data)
         except BraavaProtocolError:
             # Robot busy (IPCPEND): the other commands would fail too.
             _LOGGER.debug("Skipping remaining commands – robot busy")

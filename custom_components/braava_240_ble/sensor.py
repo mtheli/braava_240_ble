@@ -21,9 +21,9 @@ from homeassistant.const import PERCENTAGE, UnitOfArea, UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, PAD_TYPE_MAP
+from .const import DOMAIN, MISSION_STATUS_MAP, PAD_TYPE_MAP
 from .helpers import device_info
-from .missions import describe, ended_at, last_mission
+from .missions import describe, ended_at, last_mission, result_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BraavaLastCleanEndSensor(coordinator),
         BraavaLastMissionDurationSensor(coordinator),
         BraavaLastMissionAreaSensor(coordinator),
+        BraavaLastMissionResultSensor(coordinator),
     ])
 
 
@@ -286,3 +287,18 @@ class BraavaLastMissionAreaSensor(_BraavaLastMissionSensor):
     @property
     def native_value(self) -> int | None:
         return mission["area"] if (mission := self._mission) else None
+
+
+class BraavaLastMissionResultSensor(_BraavaLastMissionSensor):
+    """How the last mission ended."""
+
+    _attr_icon = "mdi:flag-checkered"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(MISSION_STATUS_MAP.values())
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "last_mission_result")
+
+    @property
+    def native_value(self) -> str | None:
+        return result_of(mission) if (mission := self._mission) else None

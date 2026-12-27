@@ -44,6 +44,11 @@ assert merge_missions(newer, second, END, True) == (newer, 0)
 assert merge_missions(kept, second, END, False)[0][0]["ended"] == END
 assert merge_missions(kept[1:], second, END, False)[0][0]["ended"] is None
 
+# Seen running, but not its end: start plus duration
+START = "2026-12-27T09:57:30+00:00"
+assert merge_missions(kept, second, None, False, START)[0][0]["ended"] == "2026-12-27T10:17:30+00:00"
+assert merge_missions(kept[1:], second, None, False, START)[0][0]["ended"] is None
+
 # The number is one byte and wraps
 wrapped = [{**second[0], "number": 0, "raw": "0014011124000000"}, *second[:9]]
 assert merge_missions(newer, wrapped, END, True)[1] == 1
@@ -56,9 +61,8 @@ assert describe(newer[0])["completed"]
 assert describe(first[7])["result"] == "terminated_by_user"
 assert not describe(first[7])["completed"]
 
-# Action: oldest first, a time range leaves out missions without a time
+# Action: only missions with a time
 every = sessions_between(newer, None, None)
-assert len(every) == 11 and every[-1]["start"] == "2026-12-27T09:58:00+00:00"
-assert every[0]["end"] is None
+assert len(every) == 1 and every[0]["start"] == "2026-12-27T09:58:00+00:00"
 
 print("Missions: all checks passed")

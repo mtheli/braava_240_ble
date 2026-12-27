@@ -145,6 +145,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Last Clean End | Sensor | End of the last mission, with result, area, duration and pad as attributes |
 | Last Mission Duration | Sensor | Duration of the last mission in minutes |
 | Last Mission Area | Sensor | Area of the last mission, in ft² or m² |
+| Last Mission Result | Sensor | How the last mission ended |
 | Total Missions | Sensor | Lifetime missions started (diagnostic) |
 | Successful Missions | Sensor | Lifetime missions completed (diagnostic) |
 | Failed Missions | Sensor | Lifetime missions failed (diagnostic) |
@@ -154,7 +155,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Reset Wetness | Button | Reset all wetness levels to defaults (Medium) |
 | Power Off | Button | Fully shut down the robot (must be manually enabled) |
 
-The robot keeps its last ten missions, but not when they took place. The end time is known when the mission ended while Home Assistant was connected. Otherwise **Last Clean End** is unknown until the next mission.
+The robot keeps its last ten missions, but not when they took place. The end time is known when Home Assistant was connected at some point during the mission. Otherwise **Last Clean End** is unknown until the next mission.
 
 ---
 
@@ -162,7 +163,7 @@ The robot keeps its last ten missions, but not when they took place. The end tim
 
 ### `braava_240_ble.get_sessions`
 
-Returns the kept missions, oldest first. Each has `start`, `end`, `duration_minutes`, `area_ft2`, `result`, `completed`, `pad_type`, `virtual_wall` and `mission_number`. `start` and `end` are empty when the end of the mission was not seen.
+Returns the missions with a known time, oldest first. Each has `start`, `end`, `duration_minutes`, `area_ft2`, `result`, `completed`, `pad_type`, `virtual_wall` and `mission_number`.
 
 | Field | Description |
 |-------|-------------|

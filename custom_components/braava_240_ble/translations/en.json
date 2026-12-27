@@ -124,6 +124,41 @@
       },
       "last_mission_area": {
         "name": "Last Mission Area"
+      },
+      "last_mission_result": {
+        "name": "Last Mission Result",
+        "state": {
+          "undefined": "Undefined",
+          "in_progress": "Cleaning in progress",
+          "robot_reset": "Robot was reset",
+          "dead_battery": "Battery empty",
+          "battery_over_temp": "Battery too hot",
+          "unknown_cleaning_result": "Unknown result",
+          "success": "Finished",
+          "unhandled_failure": "Unhandled failure",
+          "start_refused_cliff": "Did not start: cliff detected",
+          "start_refused_bumped": "Did not start: bumper pressed",
+          "start_refused_invalid_pad": "Did not start: pad not recognized",
+          "start_refused_gyro_cal": "Did not start: gyro calibration",
+          "low_battery": "Battery low",
+          "timed_out": "Timed out",
+          "watchdog_timed_out": "Watchdog timed out",
+          "failed_to_relocalize": "Lost its position",
+          "failed_to_go_home": "Could not return to start",
+          "terminated_by_user": "Stopped by user",
+          "terminated_by_robot": "Stopped by robot",
+          "max_coverage": "Area too large",
+          "pad_id_error": "Pad not recognized",
+          "kidnap": "Lifted",
+          "constant_cliff": "Cliff sensor blocked",
+          "wheel_drop": "Wheel dropped",
+          "stuck": "Stuck",
+          "trapped": "Trapped",
+          "high_motor_current": "Motor overloaded",
+          "failed_to_make_progress": "Not making progress",
+          "out_of_bounds": "Out of bounds",
+          "gyro_hardware_failure": "Gyro failure"
+        }
       }
     },
     "select": {
@@ -205,7 +240,7 @@
   "services": {
     "get_sessions": {
       "name": "Get sessions",
-      "description": "Returns the kept cleaning missions, oldest first: end, duration, area in ft², result and pad.",
+      "description": "Returns the missions with a known time, oldest first: start, end, duration, area in ft², result and pad.",
       "fields": {
         "entity_id": {
           "name": "Entity",
@@ -213,11 +248,11 @@
         },
         "start": {
           "name": "Start",
-          "description": "Only missions that ended at or after this time. Missions without a known end are left out."
+          "description": "Only missions that ended at or after this time."
         },
         "end": {
           "name": "End",
-          "description": "Only missions that ended before this time. Missions without a known end are left out."
+          "description": "Only missions that ended before this time."
         }
       }
     }
