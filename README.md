@@ -6,7 +6,7 @@
 
 This is a custom component for Home Assistant to control the **iRobot Braava 240** mopping robot.
 
-The integration connects to the robot via **Bluetooth Low Energy (BLE)** to start and stop cleaning, show battery, status and the attached pad, adjust wetness, volume and room confinement, and read lifetime statistics. All communication is fully local -- no cloud, no iRobot account required.
+The integration connects to the robot via **Bluetooth Low Energy (BLE)** to start and stop cleaning, show battery, status and the attached pad, adjust wetness, volume and the virtual wall, and read lifetime statistics. All communication is fully local -- no cloud, no iRobot account required.
 
 <a href="images/screenshot01.png"><img src="images/screenshot01.png" alt="Braava 240 device page in Home Assistant" width="860"></a>
 
@@ -115,7 +115,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 - **Wetness control** – Per-pad-type wetness levels (Low / Medium / High)
 - **Volume control** – Adjustable speaker volume (0–100)
 - **Robot name** – Read and change the robot's Bluetooth name
-- **Room confinement** – Enable/disable room confinement mode
+- **Virtual wall** – Keeps the robot from crossing the line behind its starting point
 - **Last mission** – End, duration and area of the last mission, and a list of past missions through an action
 - **Lifetime statistics** – Total missions, successful/failed missions, cleaning time, average duration
 - **Find robot** – Beep button to locate the robot
@@ -141,7 +141,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Wetness Reusable Damp | Select | Wetness level for reusable damp pads |
 | Volume | Number | Speaker volume (0–100) |
 | Name | Text | Robot name (read/write, max 19 characters) |
-| Room Confinement | Switch | Room confinement on/off |
+| Virtual Wall | Switch | Virtual wall behind the starting point on/off, the same as holding the power button when switching on |
 | Last Clean End | Sensor | End of the last mission, with result, area, duration and pad as attributes |
 | Last Mission Duration | Sensor | Duration of the last mission in minutes |
 | Last Mission Area | Sensor | Area of the last mission, in ft² or m² |
@@ -238,8 +238,8 @@ The Braava 240 firmware exposes 26 robot commands. This integration currently us
 | 0x04 | SET_VOLUME | Implemented | Set speaker volume |
 | 0x05 | SET_NAME | Implemented | Set robot name |
 | 0x06 | GET_BBK_DATA | Implemented | Lifetime statistics (missions, runtime, errors) |
-| 0x07 | GET_ROOM_CONFINE | Implemented | Query room confinement setting |
-| 0x08 | SET_ROOM_CONFINE | Implemented | Enable/disable room confinement |
+| 0x07 | GET_ROOM_CONFINE | Implemented | Query virtual wall (room confinement) setting |
+| 0x08 | SET_ROOM_CONFINE | Implemented | Enable/disable virtual wall (room confinement) |
 | 0x09 | REMOTE_CONTROL | Implemented | Enable/disable remote control mode |
 | 0x0A | JOYSTICK | – | Manual joystick control |
 | 0x0B | SPRAY | – | Trigger water spray |

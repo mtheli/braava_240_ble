@@ -1116,7 +1116,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         if self.data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
             # The robot has to finish or cancel the job first.
             raise HomeAssistantError(
-                "Room confinement cannot be changed while the robot is cleaning"
+                "The virtual wall cannot be changed while the robot is cleaning"
             )
         await self._send_robot_command(CMD_SET_ROOM_CONFINE, payload=bytes([int(enabled)]))
         self.data["room_confine"] = enabled

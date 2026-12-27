@@ -233,7 +233,7 @@
     },
     "switch": {
       "room_confine": {
-        "name": "Raumbegrenzung"
+        "name": "Virtuelle Wand"
       }
     }
   },

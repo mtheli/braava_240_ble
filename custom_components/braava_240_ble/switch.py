@@ -1,6 +1,6 @@
 """Switch platform for the iRobot Braava 240 BLE integration.
 
-Exposes room confinement as a toggle switch.
+Exposes the virtual wall (room confinement) as a toggle switch.
 """
 
 import logging
@@ -21,7 +21,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class BraavaRoomConfineSwitch(CoordinatorEntity, SwitchEntity):
-    """Switch entity for the Braava 240 room confinement setting."""
+    """Switch entity for the Braava 240 virtual wall (room confinement)."""
 
     _attr_has_entity_name = True
     _attr_translation_key = "room_confine"
@@ -44,11 +44,11 @@ class BraavaRoomConfineSwitch(CoordinatorEntity, SwitchEntity):
         return None
 
     async def async_turn_on(self, **kwargs) -> None:
-        """Enable room confinement."""
+        """Enable the virtual wall."""
         await self.coordinator.async_set_room_confine(True)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs) -> None:
-        """Disable room confinement."""
+        """Disable the virtual wall."""
         await self.coordinator.async_set_room_confine(False)
         self.async_write_ha_state()

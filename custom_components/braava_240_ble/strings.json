@@ -233,7 +233,7 @@
     },
     "switch": {
       "room_confine": {
-        "name": "Room Confinement"
+        "name": "Virtual Wall"
       }
     }
   },
