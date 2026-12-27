@@ -37,6 +37,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BraavaFailedMissionsSensor(coordinator),
         BraavaTotalCleaningTimeSensor(coordinator),
         BraavaAverageMissionTimeSensor(coordinator),
+        BraavaRoomAreaSensor(coordinator),
     ])
 
 
@@ -212,3 +213,33 @@ class BraavaAverageMissionTimeSensor(_BraavaSensorBase):
 
     def __init__(self, coordinator) -> None:
         super().__init__(coordinator, "average_mission_time", "average_mission_minutes")
+
+
+class BraavaRoomAreaSensor(_BraavaSensorBase):
+    """Room area of the last mission, as the robot reports it (unit unknown)."""
+
+    _attr_icon = "mdi:floor-plan"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "room_area", "room_area")
+
+    @property
+    def native_value(self):
+        """Area from the mission figures, else from the mission summary."""
+        data = self.coordinator.data or {}
+        if figures := data.get("bbk_mission"):
+            return figures["room_area"]
+        if summary := data.get("app_data"):
+            return summary["room_size"]
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        """All values of both answers, for comparing missions."""
+        data = self.coordinator.data or {}
+        return {
+            f"{prefix}_{name}": value
+            for prefix, key in (("mission", "bbk_mission"), ("summary", "app_data"))
+            for name, value in (data.get(key) or {}).items()
+        }

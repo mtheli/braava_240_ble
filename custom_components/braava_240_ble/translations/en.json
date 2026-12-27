@@ -115,6 +115,9 @@
       },
       "average_mission_time": {
         "name": "Average Mission Time"
+      },
+      "room_area": {
+        "name": "Room Area"
       }
     },
     "select": {

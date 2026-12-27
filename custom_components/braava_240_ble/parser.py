@@ -19,6 +19,8 @@ Response packets received from the robot follow the same format.
 import logging
 
 from .const import (
+    CMD_GET_APP_DATA,
+    CMD_GET_BBK_DATA,
     CMD_GET_BATTERY,
     CMD_GET_NAME,
     CMD_GET_PAD_TYPE,
@@ -325,6 +327,57 @@ def _parse_room_confine(data: bytes, offset: int) -> dict | None:
     return {
         "type": "room_confine",
         "room_confine": bool(value),
+    }
+
+
+def _mission_payload(data: bytes, cmd: int, min_size: int) -> bytes | None:
+    """Return the payload of a mission data answer, or None if it is not valid."""
+    if len(data) < CMD_HEADER_SIZE + min_size or data[0] != cmd or data[1] != len(data):
+        _LOGGER.debug("Unexpected mission data answer: %s", data.hex(" "))
+        return None
+    if data[2] != (sum(data) - data[2]) & 0xFF:
+        _LOGGER.debug("Mission data checksum mismatch: %s", data.hex(" "))
+        return None
+    return data[CMD_HEADER_SIZE:]
+
+
+def parse_bbk_mission(data: bytes) -> dict | None:
+    """Parse GET_BBK_DATA group 0: figures of the last mission (uint16 LE).
+
+    The units of the area and the volume are unknown, so the raw answer is
+    kept next to the values.
+    """
+    payload = _mission_payload(data, CMD_GET_BBK_DATA, 30)
+    if payload is None:
+        return None
+
+    def field(offset: int) -> int:
+        return int.from_bytes(payload[offset:offset + 2], "little")
+
+    return {
+        "minutes": field(0),
+        "stall_bumps": field(18),
+        "ramps": field(20),
+        "slips": field(22),
+        "operating_mode": field(24),
+        "room_area": field(26),
+        "volume_pumped": field(28),
+        "raw": data.hex(),
+    }
+
+
+def parse_app_data(data: bytes) -> dict | None:
+    """Parse GET_APP_DATA: summary of the last mission."""
+    payload = _mission_payload(data, CMD_GET_APP_DATA, 8)
+    if payload is None:
+        return None
+    return {
+        "mission_number": payload[0],
+        "minutes": payload[1],
+        "pad_spot_bits": payload[2],
+        "ending_reason": payload[3],
+        "room_size": int.from_bytes(payload[4:6], "little"),
+        "raw": data.hex(),
     }
 
 

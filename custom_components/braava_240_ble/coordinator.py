@@ -47,6 +47,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CHAR_UUID_COMMAND,
@@ -54,6 +55,7 @@ from .const import (
     CHAR_UUID_HEARTBEAT,
     CHAR_UUID_STATUS,
     CMD_BEEP,
+    CMD_GET_APP_DATA,
     CMD_GET_BBK_DATA,
     CMD_GET_BATTERY,
     CMD_GET_PAD_TYPE,
@@ -101,8 +103,10 @@ from .const import (
 from .parser import (
     build_robot_packet,
     pad_to_chunk_boundary,
+    parse_app_data,
     parse_bbk_life1,
     parse_bbk_life2,
+    parse_bbk_mission,
     parse_response,
 )
 
@@ -161,7 +165,14 @@ async def async_remove_stored_data(hass, entry_id: str) -> None:
 _READ_COMMANDS = frozenset({
     CMD_GET_STATUS, CMD_GET_BATTERY, CMD_GET_PAD_TYPE, CMD_GET_VOLUME,
     CMD_GET_WETNESS, CMD_GET_ROOM_CONFINE, CMD_GET_NAME, CMD_GET_BBK_DATA,
+    CMD_GET_APP_DATA,
 })
+
+
+# Figures of the last mission. A robot that does not answer these must not hold
+# up the status poll, so they are given up after a few attempts.
+_MISSION_READS = ("app_data", "bbk_mission")
+_MISSION_READ_ATTEMPTS = 3
 
 
 # Failed critical reads in a row before a warning is logged (status is read
@@ -237,6 +248,10 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         self._read_failures: dict[str, int] = {}
         self._first_read_attempt = False
         self._last_robot_state: int | None = None
+        # Attempts left for the figures of the last mission, per read, and
+        # when that mission ended (None: read after connecting).
+        self._mission_attempts: dict[str, int] = {}
+        self._mission_ended: str | None = None
 
         # Event signalled when the robot advertises (for fast reconnect)
         self._device_available = asyncio.Event()
@@ -362,6 +377,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                     and robot_state != ROBOT_STATE_MISSION_IN_PROGRESS
                 ):
                     self._pending_reads |= {"bbk1", "bbk2"}
+                    self._request_mission_data(dt_util.utcnow().isoformat())
                 self._last_robot_state = robot_state
 
                 # ── Deferred reads: right after connect, then retried while idle
@@ -457,6 +473,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         # Robot name + lifetime stats are read after the first _poll() cycle
         # so that status/battery entities appear without the extra delay.
         self._pending_reads = {"sw_info", "name", "bbk1", "bbk2"}
+        self._request_mission_data(None)
         self._first_read_attempt = True
         # Read battery, pad type and the settings on the first poll.
         self._last_read = {}
@@ -492,7 +509,11 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _run_pending_reads(self) -> None:
         """Run the outstanding non-poll reads; keep failed ones for a retry."""
+        # The figures of the last mission go first: the next mission may start
+        # within seconds and replace them.
         readers = {
+            "app_data": self._read_app_data,
+            "bbk_mission": self._read_bbk_mission,
             "sw_info": self._read_sw_info,
             "name": self._read_robot_name,
             "bbk1": self._read_bbk_life1,
@@ -501,8 +522,60 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         for key in [k for k in readers if k in self._pending_reads]:
             if self._poll_now.is_set() or self._control_waiting:
                 break  # a control command goes first
+            if key in _MISSION_READS:
+                if self.data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
+                    continue  # nothing final while a mission is running
+                self._mission_attempts[key] -= 1
             if await readers[key]():
                 self._pending_reads.discard(key)
+            elif key in _MISSION_READS and self._mission_attempts[key] <= 0:
+                _LOGGER.debug("Giving up on %s for this mission", key)
+                self._pending_reads.discard(key)
+
+    def _request_mission_data(self, ended: str | None) -> None:
+        """Queue the figures of the last mission: after it ended, or (without
+        a time) after connecting."""
+        self._mission_ended = ended
+        self._mission_attempts = dict.fromkeys(_MISSION_READS, _MISSION_READ_ATTEMPTS)
+        self._pending_reads |= set(_MISSION_READS)
+        if ended:
+            # The kept figures belong to the mission before this one
+            for key in _MISSION_READS:
+                self.data.pop(key, None)
+
+    def _store_mission_data(self, key: str, parsed: dict) -> None:
+        """Keep one answer about the last mission."""
+        if self._mission_ended is None:
+            known = self.data.get(key) or {}
+            if known.get("raw") == parsed["raw"] or not parsed["minutes"]:
+                return  # the mission already known, or none since power-on
+        self.data[key] = {**parsed, "ended": self._mission_ended}
+
+    async def _read_app_data(self) -> bool:
+        """Read the summary of the last mission (GET_APP_DATA)."""
+        try:
+            raw = await self._send_robot_command(CMD_GET_APP_DATA)
+        except BraavaProtocolError as err:
+            _LOGGER.debug("GET_APP_DATA failed: %s", err)
+            return False
+        parsed = parse_app_data(raw) if raw else None
+        if not parsed:
+            return False
+        self._store_mission_data("app_data", parsed)
+        return True
+
+    async def _read_bbk_mission(self) -> bool:
+        """Read the figures of the last mission (GET_BBK_DATA group 0)."""
+        try:
+            raw = await self._send_robot_command(CMD_GET_BBK_DATA, payload=bytes([0]))
+        except BraavaProtocolError as err:
+            _LOGGER.debug("GET_BBK_DATA group 0 failed: %s", err)
+            return False
+        parsed = parse_bbk_mission(raw) if raw else None
+        if not parsed:
+            return False
+        self._store_mission_data("bbk_mission", parsed)
+        return True
 
     async def _set_client_os(self) -> None:
         """Announce the client platform (transport command 0, 2 = Android)

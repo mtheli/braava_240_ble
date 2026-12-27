@@ -115,6 +115,9 @@
       },
       "average_mission_time": {
         "name": "Durchschn. Missionsdauer"
+      },
+      "room_area": {
+        "name": "Raumfläche"
       }
     },
     "select": {
