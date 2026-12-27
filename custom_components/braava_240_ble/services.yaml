@@ -1,0 +1,12 @@
+get_sessions:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: braava_240_ble
+    start:
+      selector:
+        datetime:
+    end:
+      selector:
+        datetime:

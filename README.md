@@ -20,6 +20,7 @@ The integration connects to the robot via **Bluetooth Low Energy (BLE)** to star
 - [Supported Languages](#supported-languages)
 - [Features](#features)
 - [Entities](#entities)
+- [Actions](#actions)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
 - [Configuration](#configuration)
@@ -115,6 +116,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 - **Volume control** – Adjustable speaker volume (0–100)
 - **Robot name** – Read and change the robot's Bluetooth name
 - **Room confinement** – Enable/disable room confinement mode
+- **Last mission** – End, duration and area of the last mission, and a list of past missions through an action
 - **Lifetime statistics** – Total missions, successful/failed missions, cleaning time, average duration
 - **Find robot** – Beep button to locate the robot
 - **Device information** – Serial number, firmware version, hardware revision via GATT Device Information Service
@@ -140,6 +142,9 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Volume | Number | Speaker volume (0–100) |
 | Name | Text | Robot name (read/write, max 19 characters) |
 | Room Confinement | Switch | Room confinement on/off |
+| Last Clean End | Sensor | End of the last mission, with result, area, duration and pad as attributes |
+| Last Mission Duration | Sensor | Duration of the last mission in minutes |
+| Last Mission Area | Sensor | Area of the last mission, in ft² or m² |
 | Total Missions | Sensor | Lifetime missions started (diagnostic) |
 | Successful Missions | Sensor | Lifetime missions completed (diagnostic) |
 | Failed Missions | Sensor | Lifetime missions failed (diagnostic) |
@@ -148,6 +153,22 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 | Beep | Button | Trigger an audible beep to locate the robot |
 | Reset Wetness | Button | Reset all wetness levels to defaults (Medium) |
 | Power Off | Button | Fully shut down the robot (must be manually enabled) |
+
+The robot keeps its last ten missions, but not when they took place. The end time is known when the mission ended while Home Assistant was connected. Otherwise **Last Clean End** is unknown until the next mission.
+
+---
+
+## Actions
+
+### `braava_240_ble.get_sessions`
+
+Returns the kept missions, oldest first. Each has `start`, `end`, `duration_minutes`, `area_ft2`, `result`, `completed`, `pad_type`, `virtual_wall` and `mission_number`. `start` and `end` are empty when the end of the mission was not seen.
+
+| Field | Description |
+|-------|-------------|
+| `entity_id` | Optional. Any entity of the robot, needed with more than one Braava 240 |
+| `start` | Optional. Only missions that ended at or after this time |
+| `end` | Optional. Only missions that ended before this time |
 
 ---
 
@@ -224,7 +245,7 @@ The Braava 240 firmware exposes 26 robot commands. This integration currently us
 | 0x0C | VIBRATE | Unused | Enable/disable vibration (requires remote control mode) |
 | 0x0D | BEEP | Implemented | Trigger audible beep |
 | 0x0E | SPOT_CLEAN | Implemented | Start spot cleaning |
-| 0x0F | GET_APP_DATA | – | Query mission data (runtime, ending reason) |
+| 0x0F | GET_APP_DATA | Implemented | Last ten missions (runtime, area, pad, ending reason) |
 | 0x10 | START_CLEAN | Implemented | Start full-room cleaning |
 | 0x11 | STOP_CLEAN | Implemented | Stop active cleaning |
 | 0x12 | GET_STATUS | Implemented | Query robot state and mission status |

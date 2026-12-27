@@ -341,44 +341,30 @@ def _mission_payload(data: bytes, cmd: int, min_size: int) -> bytes | None:
     return data[CMD_HEADER_SIZE:]
 
 
-def parse_bbk_mission(data: bytes) -> dict | None:
-    """Parse GET_BBK_DATA group 0: figures of the last mission (uint16 LE).
+def parse_app_data(data: bytes) -> list[dict] | None:
+    """Parse GET_APP_DATA: the last ten missions, newest first.
 
-    The units of the area and the volume are unknown, so the raw answer is
-    kept next to the values.
+    8 bytes each: number, minutes, pad type (low nibble) with mode flags,
+    ending code, area in ft² (uint16 LE), 2 bytes unused.
     """
-    payload = _mission_payload(data, CMD_GET_BBK_DATA, 30)
-    if payload is None:
-        return None
-
-    def field(offset: int) -> int:
-        return int.from_bytes(payload[offset:offset + 2], "little")
-
-    return {
-        "minutes": field(0),
-        "stall_bumps": field(18),
-        "ramps": field(20),
-        "slips": field(22),
-        "operating_mode": field(24),
-        "room_area": field(26),
-        "volume_pumped": field(28),
-        "raw": data.hex(),
-    }
-
-
-def parse_app_data(data: bytes) -> dict | None:
-    """Parse GET_APP_DATA: summary of the last mission."""
     payload = _mission_payload(data, CMD_GET_APP_DATA, 8)
     if payload is None:
         return None
-    return {
-        "mission_number": payload[0],
-        "minutes": payload[1],
-        "pad_spot_bits": payload[2],
-        "ending_reason": payload[3],
-        "room_size": int.from_bytes(payload[4:6], "little"),
-        "raw": data.hex(),
-    }
+    missions = []
+    for offset in range(0, len(payload) - 7, 8):
+        entry = payload[offset:offset + 8]
+        if not any(entry):
+            continue  # unused slot
+        missions.append({
+            "number": entry[0],
+            "minutes": entry[1],
+            "pad_type": entry[2] & 0x0F,
+            "virtual_wall": bool(entry[2] & 0x20),
+            "reason": entry[3],
+            "area": int.from_bytes(entry[4:6], "little"),
+            "raw": entry.hex(),
+        })
+    return missions
 
 
 def parse_bbk_life1(data: bytes, offset: int = CMD_HEADER_SIZE) -> dict | None:

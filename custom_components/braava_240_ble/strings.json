@@ -116,8 +116,14 @@
       "average_mission_time": {
         "name": "Average Mission Time"
       },
-      "room_area": {
-        "name": "Room Area"
+      "last_clean_end": {
+        "name": "Last Clean End"
+      },
+      "last_mission_duration": {
+        "name": "Last Mission Duration"
+      },
+      "last_mission_area": {
+        "name": "Last Mission Area"
       }
     },
     "select": {
@@ -130,19 +136,35 @@
       },
       "wetness_wet": {
         "name": "Wetness Wet Pad",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_damp": {
         "name": "Wetness Damp Pad",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_reusable_wet": {
         "name": "Wetness Reusable Wet",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "wetness_reusable_damp": {
         "name": "Wetness Reusable Damp",
-        "state": { "low": "Low", "medium": "Medium", "high": "High" }
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       }
     },
     "number": {
@@ -177,6 +199,26 @@
     "switch": {
       "room_confine": {
         "name": "Room Confinement"
+      }
+    }
+  },
+  "services": {
+    "get_sessions": {
+      "name": "Get sessions",
+      "description": "Returns the kept cleaning missions, oldest first: end, duration, area in ft², result and pad.",
+      "fields": {
+        "entity_id": {
+          "name": "Entity",
+          "description": "Any entity of the robot. Only needed with more than one Braava 240."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Only missions that ended at or after this time. Missions without a known end are left out."
+        },
+        "end": {
+          "name": "End",
+          "description": "Only missions that ended before this time. Missions without a known end are left out."
+        }
       }
     }
   }

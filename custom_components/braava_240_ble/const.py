@@ -56,7 +56,7 @@ CMD_REMOTE_CONTROL = 0x09  # Enable/disable remote control mode (payload: 1=on, 
 CMD_VIBRATE        = 0x0C  # Enable/disable vibration (payload: 0=off, 1=on, not persistent) – unused: triggers continuous vibration, requires remote control mode
 CMD_BEEP           = 0x0D  # Trigger an audible beep (requires remote control mode)
 CMD_SPOT_CLEAN     = 0x0E  # Start spot cleaning (limited area)
-CMD_GET_APP_DATA   = 0x0F  # Summary of the last mission (8-byte response)
+CMD_GET_APP_DATA   = 0x0F  # Last ten missions (8 bytes each)
 CMD_START_CLEAN    = 0x10  # Initiates a full-room cleaning mission
 CMD_STOP_CLEAN   = 0x11  # Terminates an active cleaning mission
 CMD_GET_STATUS   = 0x12  # Query robot state + mission status

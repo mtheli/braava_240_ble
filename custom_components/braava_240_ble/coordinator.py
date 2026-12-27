@@ -100,13 +100,13 @@ from .const import (
     TSTATUS_IPCPEND,
     TSTATUS_OK,
 )
+from .missions import merge_missions
 from .parser import (
     build_robot_packet,
     pad_to_chunk_boundary,
     parse_app_data,
     parse_bbk_life1,
     parse_bbk_life2,
-    parse_bbk_mission,
     parse_response,
 )
 
@@ -169,10 +169,12 @@ _READ_COMMANDS = frozenset({
 })
 
 
-# Figures of the last mission. A robot that does not answer these must not hold
-# up the status poll, so they are given up after a few attempts.
-_MISSION_READS = ("app_data", "bbk_mission")
+# A robot that does not answer the list of missions must not hold up the status
+# poll, so it is given up after a few attempts.
 _MISSION_READ_ATTEMPTS = 3
+# The end of a mission counts as seen when the robot was still cleaning this
+# many seconds before. After a longer gap it may have ended at any time.
+_MISSION_END_MAX_GAP = 120
 
 
 # Failed critical reads in a row before a warning is logged (status is read
@@ -248,10 +250,12 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         self._read_failures: dict[str, int] = {}
         self._first_read_attempt = False
         self._last_robot_state: int | None = None
-        # Attempts left for the figures of the last mission, per read, and
-        # when that mission ended (None: read after connecting).
-        self._mission_attempts: dict[str, int] = {}
+        # Attempts left for the list of missions, and when the last mission
+        # ended: kept until it is found in the list, also over a reconnect.
+        self._mission_attempts = 0
         self._mission_ended: str | None = None
+        self._mission_end_live = False
+        self._cleaning_seen: float | None = None
 
         # Event signalled when the robot advertises (for fast reconnect)
         self._device_available = asyncio.Event()
@@ -271,6 +275,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         if not stored:
             return
         restored = {k: v for k, v in stored.items() if k not in UNPERSISTED_KEYS}
+        restored.pop("app_data", None)
+        restored.pop("bbk_mission", None)
         self._saved = restored
         self.data = {**restored, **(self.data or {})}
         _LOGGER.debug("Restored %d stored values for %s", len(restored), self.address)
@@ -377,7 +383,7 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
                     and robot_state != ROBOT_STATE_MISSION_IN_PROGRESS
                 ):
                     self._pending_reads |= {"bbk1", "bbk2"}
-                    self._request_mission_data(dt_util.utcnow().isoformat())
+                    self._request_missions(ended=self._mission_end_seen())
                 self._last_robot_state = robot_state
 
                 # ── Deferred reads: right after connect, then retried while idle
@@ -473,7 +479,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         # Robot name + lifetime stats are read after the first _poll() cycle
         # so that status/battery entities appear without the extra delay.
         self._pending_reads = {"sw_info", "name", "bbk1", "bbk2"}
-        self._request_mission_data(None)
+        self._mission_end_live = False
+        self._request_missions()
         self._first_read_attempt = True
         # Read battery, pad type and the settings on the first poll.
         self._last_read = {}
@@ -509,11 +516,9 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
 
     async def _run_pending_reads(self) -> None:
         """Run the outstanding non-poll reads; keep failed ones for a retry."""
-        # The figures of the last mission go first: the next mission may start
-        # within seconds and replace them.
+        # The list of missions goes first: the next one may start within seconds.
         readers = {
-            "app_data": self._read_app_data,
-            "bbk_mission": self._read_bbk_mission,
+            "missions": self._read_missions,
             "sw_info": self._read_sw_info,
             "name": self._read_robot_name,
             "bbk1": self._read_bbk_life1,
@@ -522,59 +527,57 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         for key in [k for k in readers if k in self._pending_reads]:
             if self._poll_now.is_set() or self._control_waiting:
                 break  # a control command goes first
-            if key in _MISSION_READS:
+            if key == "missions":
                 if self.data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
                     continue  # nothing final while a mission is running
-                self._mission_attempts[key] -= 1
+                self._mission_attempts -= 1
             if await readers[key]():
                 self._pending_reads.discard(key)
-            elif key in _MISSION_READS and self._mission_attempts[key] <= 0:
-                _LOGGER.debug("Giving up on %s for this mission", key)
+            elif key == "missions" and self._mission_attempts <= 0:
+                _LOGGER.debug("Giving up on the list of missions for now")
                 self._pending_reads.discard(key)
 
-    def _request_mission_data(self, ended: str | None) -> None:
-        """Queue the figures of the last mission: after it ended, or (without
-        a time) after connecting."""
-        self._mission_ended = ended
-        self._mission_attempts = dict.fromkeys(_MISSION_READS, _MISSION_READ_ATTEMPTS)
-        self._pending_reads |= set(_MISSION_READS)
+    def _mission_end_seen(self) -> str | None:
+        """Time of the mission end just noticed, None after a longer gap."""
+        if (
+            self._cleaning_seen is None
+            or time.monotonic() - self._cleaning_seen > _MISSION_END_MAX_GAP
+        ):
+            return None
+        return dt_util.utcnow().replace(microsecond=0).isoformat()
+
+    def _request_missions(self, ended: str | None = None) -> None:
+        """Queue the list of missions: after connecting and after each mission."""
+        self._mission_attempts = _MISSION_READ_ATTEMPTS
+        self._pending_reads.add("missions")
         if ended:
-            # The kept figures belong to the mission before this one
-            for key in _MISSION_READS:
-                self.data.pop(key, None)
+            self._mission_ended = ended
+            self._mission_end_live = True
 
-    def _store_mission_data(self, key: str, parsed: dict) -> None:
-        """Keep one answer about the last mission."""
-        if self._mission_ended is None:
-            known = self.data.get(key) or {}
-            if known.get("raw") == parsed["raw"] or not parsed["minutes"]:
-                return  # the mission already known, or none since power-on
-        self.data[key] = {**parsed, "ended": self._mission_ended}
-
-    async def _read_app_data(self) -> bool:
-        """Read the summary of the last mission (GET_APP_DATA)."""
+    async def _read_missions(self) -> bool:
+        """Read the last missions (GET_APP_DATA) and keep the new ones."""
         try:
             raw = await self._send_robot_command(CMD_GET_APP_DATA)
         except BraavaProtocolError as err:
             _LOGGER.debug("GET_APP_DATA failed: %s", err)
             return False
-        parsed = parse_app_data(raw) if raw else None
-        if not parsed:
+        read = parse_app_data(raw) if raw else None
+        if read is None:
             return False
-        self._store_mission_data("app_data", parsed)
-        return True
-
-    async def _read_bbk_mission(self) -> bool:
-        """Read the figures of the last mission (GET_BBK_DATA group 0)."""
-        try:
-            raw = await self._send_robot_command(CMD_GET_BBK_DATA, payload=bytes([0]))
-        except BraavaProtocolError as err:
-            _LOGGER.debug("GET_BBK_DATA group 0 failed: %s", err)
+        missions, added = merge_missions(
+            self.data.get("missions") or [], read,
+            self._mission_ended, self._mission_end_live,
+        )
+        if not added and self._mission_ended:
+            # The mission that ended is not listed (yet)
+            if self._mission_attempts <= 0:
+                self._mission_ended = None
             return False
-        parsed = parse_bbk_mission(raw) if raw else None
-        if not parsed:
-            return False
-        self._store_mission_data("bbk_mission", parsed)
+        self._mission_ended = None
+        if added:
+            _LOGGER.debug("%d new mission(s), newest: %s", added, missions[0])
+            # A new list: the stored values are compared with the last saved
+            self.data["missions"] = missions
         return True
 
     async def _set_client_os(self) -> None:
@@ -955,6 +958,8 @@ class BraavaDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             if await self._read_into(new_data, CMD_GET_STATUS, "GET_STATUS", critical=True):
                 received += 1
+                if new_data.get("robot_state") == ROBOT_STATE_MISSION_IN_PROGRESS:
+                    self._cleaning_seen = time.monotonic()
         except BraavaProtocolError:
             # Robot busy (IPCPEND): the other commands would fail too.
             _LOGGER.debug("Skipping remaining commands – robot busy")

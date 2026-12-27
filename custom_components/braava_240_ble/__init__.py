@@ -11,16 +11,72 @@ Supported functionality:
 
 import logging
 
+import voluptuous as vol
+
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.const import ATTR_ENTITY_ID, Platform
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import BraavaDataUpdateCoordinator, async_remove_stored_data
+from .missions import sessions_between
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.BUTTON, Platform.NUMBER, Platform.SELECT, Platform.SWITCH, Platform.TEXT, Platform.VACUUM, Platform.SENSOR, Platform.BINARY_SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+SERVICE_GET_SESSIONS = "get_sessions"
+SERVICE_GET_SESSIONS_SCHEMA = vol.Schema({
+    vol.Optional(ATTR_ENTITY_ID): cv.entity_id,
+    vol.Optional("start"): cv.datetime,
+    vol.Optional("end"): cv.datetime,
+})
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the action."""
+
+    async def get_sessions(call: ServiceCall) -> ServiceResponse:
+        """Return the kept missions, oldest first."""
+        coordinators = hass.data.get(DOMAIN, {})
+        if entity_id := call.data.get(ATTR_ENTITY_ID):
+            entity = er.async_get(hass).async_get(entity_id)
+            coordinator = coordinators.get(entity.config_entry_id) if entity else None
+            if coordinator is None:
+                raise ServiceValidationError(f"{entity_id} is not an entity of a loaded Braava 240")
+        elif len(coordinators) == 1:
+            coordinator = next(iter(coordinators.values()))
+        else:
+            raise ServiceValidationError(
+                "No Braava 240 is loaded" if not coordinators
+                else "There is more than one Braava 240: give an entity of the one meant"
+            )
+        start, end = call.data.get("start"), call.data.get("end")
+        return {
+            "sessions": sessions_between(
+                (coordinator.data or {}).get("missions"),
+                dt_util.as_utc(start) if start else None,
+                dt_util.as_utc(end) if end else None,
+            )
+        }
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_GET_SESSIONS, get_sessions,
+        schema=SERVICE_GET_SESSIONS_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

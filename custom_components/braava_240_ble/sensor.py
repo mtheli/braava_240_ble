@@ -5,9 +5,11 @@ Exposes:
   - Robot state sensor (idle / cleaning / error)
   - Pad type sensor (which cleaning pad is attached)
   - Lifetime statistics (total missions, cleaning time, etc.)
+  - Last mission: end, duration and area
 """
 
 import logging
+from datetime import datetime
 
 from homeassistant.components import bluetooth
 from homeassistant.components.sensor import (
@@ -15,12 +17,13 @@ from homeassistant.components.sensor import (
     SensorEntity,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfTime
+from homeassistant.const import PERCENTAGE, UnitOfArea, UnitOfTime
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, PAD_TYPE_MAP
 from .helpers import device_info
+from .missions import describe, ended_at, last_mission
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,7 +40,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BraavaFailedMissionsSensor(coordinator),
         BraavaTotalCleaningTimeSensor(coordinator),
         BraavaAverageMissionTimeSensor(coordinator),
-        BraavaRoomAreaSensor(coordinator),
+        BraavaLastCleanEndSensor(coordinator),
+        BraavaLastMissionDurationSensor(coordinator),
+        BraavaLastMissionAreaSensor(coordinator),
     ])
 
 
@@ -215,31 +220,69 @@ class BraavaAverageMissionTimeSensor(_BraavaSensorBase):
         super().__init__(coordinator, "average_mission_time", "average_mission_minutes")
 
 
-class BraavaRoomAreaSensor(_BraavaSensorBase):
-    """Room area of the last mission, as the robot reports it (unit unknown)."""
+# ── Last mission (from GET_APP_DATA) ─────────────────────────────────────────
 
-    _attr_icon = "mdi:floor-plan"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
+class _BraavaLastMissionSensor(_BraavaSensorBase):
+    """Base class: every value comes from the same mission."""
 
-    def __init__(self, coordinator) -> None:
-        super().__init__(coordinator, "room_area", "room_area")
+    def __init__(self, coordinator, key: str) -> None:
+        super().__init__(coordinator, key, key)
 
     @property
-    def native_value(self):
-        """Area from the mission figures, else from the mission summary."""
-        data = self.coordinator.data or {}
-        if figures := data.get("bbk_mission"):
-            return figures["room_area"]
-        if summary := data.get("app_data"):
-            return summary["room_size"]
-        return None
+    def _mission(self) -> dict | None:
+        return last_mission((self.coordinator.data or {}).get("missions"))
+
+
+class BraavaLastCleanEndSensor(_BraavaLastMissionSensor):
+    """End of the last mission, unknown when it was not seen.
+
+    Carries the details of the mission, so that an automation gets all of
+    them with one state change.
+    """
+
+    _attr_icon = "mdi:calendar-check"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "last_clean_end")
+
+    @property
+    def native_value(self) -> datetime | None:
+        return ended_at(mission) if (mission := self._mission) else None
 
     @property
     def extra_state_attributes(self) -> dict:
-        """All values of both answers, for comparing missions."""
-        data = self.coordinator.data or {}
-        return {
-            f"{prefix}_{name}": value
-            for prefix, key in (("mission", "bbk_mission"), ("summary", "app_data"))
-            for name, value in (data.get(key) or {}).items()
-        }
+        return describe(mission) if (mission := self._mission) else {}
+
+
+class BraavaLastMissionDurationSensor(_BraavaLastMissionSensor):
+    """Duration of the last mission in minutes."""
+
+    _attr_icon = "mdi:timer-outline"
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "last_mission_duration")
+
+    @property
+    def native_value(self) -> int | None:
+        return mission["minutes"] if (mission := self._mission) else None
+
+
+class BraavaLastMissionAreaSensor(_BraavaLastMissionSensor):
+    """Area of the last mission. The robot reports whole square feet."""
+
+    _attr_icon = "mdi:floor-plan"
+    _attr_device_class = SensorDeviceClass.AREA
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_native_unit_of_measurement = UnitOfArea.SQUARE_FEET
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "last_mission_area")
+
+    @property
+    def native_value(self) -> int | None:
+        return mission["area"] if (mission := self._mission) else None
