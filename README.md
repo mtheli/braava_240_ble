@@ -20,8 +20,8 @@ The integration connects to the robot via **Bluetooth Low Energy (BLE)** to star
 - [Supported Languages](#supported-languages)
 - [Features](#features)
 - [Entities](#entities)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
+- [Prerequisites](#prerequisites)<!-- ha-marketplace:exclude-start -->
+- [Installation](#installation)<!-- ha-marketplace:exclude-end -->
 - [Configuration](#configuration)
 - [BLE Protocol](#ble-protocol)
 - [Supported Robot Commands](#supported-robot-commands)
@@ -159,6 +159,7 @@ Setup dialogs, entity names, entity states and the `mission_status` and `pad_typ
 
 ---
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### Marketplace (recommended)
@@ -178,6 +179,7 @@ On Home Assistant before 2026.11, the button opens the repository in [HACS](http
 </details>
 
 ---
+<!-- ha-marketplace:exclude-end -->
 
 ## Configuration
 
